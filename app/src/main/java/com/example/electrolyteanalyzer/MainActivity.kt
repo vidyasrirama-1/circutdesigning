@@ -134,7 +134,7 @@ class MainActivity : Activity() {
             "1" to "Fast",
             "2" to "Slow",
             "A" to "AIR",
-            "B" to "CALA",
+            "B" to "CALB",
             "C" to "CALA"
         ).forEach { (command, label) ->
             val button = Button(this).apply {
