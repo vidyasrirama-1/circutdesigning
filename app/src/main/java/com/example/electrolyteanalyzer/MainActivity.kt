@@ -188,7 +188,7 @@ class MainActivity : Activity() {
                 setTextColor(android.graphics.Color.WHITE)
                 setOnClickListener {
                     selectedSampleType = sampleType
-                    buildControlsScreen()
+                    buildProbeInstructionScreen()
                 }
             }
             content.addView(
@@ -199,6 +199,46 @@ class MainActivity : Activity() {
                 ).apply { bottomMargin = dp(8) }
             )
         }
+
+        setContentView(content)
+    }
+
+    private fun buildProbeInstructionScreen() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val instruction = TextView(this).apply {
+            text = "Lift the sample probe and place the sample under the sample probe"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(32))
+        }
+        content.addView(instruction)
+
+        val continueButton = Button(this).apply {
+            text = "Continue"
+            textSize = 20f
+            contentDescription = "Continue to analyzer controls"
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                android.graphics.Color.rgb(33, 100, 180)
+            )
+            setTextColor(android.graphics.Color.WHITE)
+            setOnClickListener { buildControlsScreen() }
+        }
+        content.addView(
+            continueButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(56)
+            )
+        )
 
         setContentView(content)
     }
@@ -221,14 +261,6 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         content.addView(title)
-
-        val probeInstruction = TextView(this).apply {
-            text = "Lift the Sample probe and place the sample under the probe"
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(8))
-        }
-        content.addView(probeInstruction)
 
         statusText = TextView(this).apply {
             text = "Connect the analyzer using USB"
