@@ -22,7 +22,7 @@ import android.app.Activity
 class MainActivity : Activity() {
     private lateinit var usbManager: UsbManager
     private lateinit var statusText: TextView
-    private var pendingValue: Int? = null
+    private var pendingCommand: String? = null
     private var receiverRegistered = false
 
     private val permissionAction = "com.example.electrolyteanalyzer.USB_PERMISSION"
@@ -35,11 +35,11 @@ class MainActivity : Activity() {
                 return
             }
             if (usbManager.hasPermission(device)) {
-                pendingValue?.let { sendValue(device, it) }
+                pendingCommand?.let { sendValue(device, it) }
             } else {
                 showStatus("USB permission denied")
             }
-            pendingValue = null
+            pendingCommand = null
         }
     }
 
@@ -130,17 +130,20 @@ class MainActivity : Activity() {
         content.addView(statusText)
 
         listOf(
-            0 to "Stop",
-            1 to "Fast",
-            2 to "Slow"
-        ).forEach { (value, label) ->
+            "0" to "Stop",
+            "1" to "Fast",
+            "2" to "Slow",
+            "A" to "AIR",
+            "B" to "CALA",
+            "C" to "CALA"
+        ).forEach { (command, label) ->
             val button = Button(this).apply {
-                text = value.toString()
+                text = command
                 textSize = 22f
                 isEnabled = true
                 isClickable = true
-                contentDescription = "$label, send $value to analyzer"
-                setOnClickListener { sendSelection(value) }
+                contentDescription = "$label, send $command to analyzer"
+                setOnClickListener { sendSelection(command) }
                 backgroundTintList = android.content.res.ColorStateList.valueOf(
                     android.graphics.Color.rgb(33, 100, 180)
                 )
@@ -189,7 +192,7 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
-    private fun sendSelection(value: Int) {
+    private fun sendSelection(command: String) {
         val device = usbManager.deviceList.values.firstOrNull()
         if (device == null) {
             showStatus("No USB device found")
@@ -197,9 +200,9 @@ class MainActivity : Activity() {
         }
 
         if (usbManager.hasPermission(device)) {
-            sendValue(device, value)
+            sendValue(device, command)
         } else {
-            pendingValue = value
+            pendingCommand = command
             val permissionIntent = PendingIntent.getBroadcast(
                 this,
                 0,
@@ -207,11 +210,11 @@ class MainActivity : Activity() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             usbManager.requestPermission(device, permissionIntent)
-            showStatus("Allow USB access to send $value")
+            showStatus("Allow USB access to send $command")
         }
     }
 
-    private fun sendValue(device: UsbDevice, value: Int) {
+    private fun sendValue(device: UsbDevice, command: String) {
         val target = device.findBulkOutEndpoint()
         if (target == null) {
             showStatus("USB device has no bulk OUT endpoint")
@@ -231,10 +234,10 @@ class MainActivity : Activity() {
                 return
             }
             try {
-                val payload = value.toString().toByteArray(Charsets.US_ASCII)
+                val payload = command.toByteArray(Charsets.US_ASCII)
                 val bytesSent = connection.bulkTransfer(endpoint, payload, payload.size, 2_000)
                 if (bytesSent == payload.size) {
-                    showStatus("Sent $value to analyzer")
+                    showStatus("Sent $command to analyzer")
                 } else {
                     showStatus("USB send failed")
                 }
