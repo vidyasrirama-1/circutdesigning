@@ -88,7 +88,7 @@ class MainActivity : Activity() {
                 android.graphics.Color.rgb(33, 100, 180)
             )
             setTextColor(android.graphics.Color.WHITE)
-            setOnClickListener { buildControlsScreen() }
+            setOnClickListener { buildAnalyzeSampleScreen() }
         }
         content.addView(
             startButton,
@@ -98,6 +98,53 @@ class MainActivity : Activity() {
             ).apply {
                 topMargin = dp(32)
             }
+        )
+
+        setContentView(content)
+    }
+
+    private fun buildAnalyzeSampleScreen() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val title = TextView(this).apply {
+            text = "Analyze Sample"
+            textSize = 28f
+            gravity = Gravity.CENTER
+        }
+        content.addView(title)
+
+        val description = TextView(this).apply {
+            text = "Prepare a sample, then tap below to continue."
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(20), 0, dp(20))
+        }
+        content.addView(description)
+
+        val analyzeButton = Button(this).apply {
+            text = "Analyze Sample"
+            textSize = 20f
+            contentDescription = "Continue to analyzer controls"
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                android.graphics.Color.rgb(33, 100, 180)
+            )
+            setTextColor(android.graphics.Color.WHITE)
+            setOnClickListener { buildControlsScreen() }
+        }
+        content.addView(
+            analyzeButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(56)
+            )
         )
 
         setContentView(content)
