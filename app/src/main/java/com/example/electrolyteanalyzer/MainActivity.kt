@@ -129,13 +129,17 @@ class MainActivity : Activity() {
         }
         content.addView(statusText)
 
-        listOf(0, 1, 2).forEach { value ->
+        listOf(
+            0 to "Stop",
+            1 to "Fast",
+            2 to "Slow"
+        ).forEach { (value, label) ->
             val button = Button(this).apply {
                 text = value.toString()
                 textSize = 22f
                 isEnabled = true
                 isClickable = true
-                contentDescription = "Send $value to analyzer"
+                contentDescription = "$label, send $value to analyzer"
                 setOnClickListener { sendSelection(value) }
                 backgroundTintList = android.content.res.ColorStateList.valueOf(
                     android.graphics.Color.rgb(33, 100, 180)
@@ -147,7 +151,21 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 12 }
+                ).apply { bottomMargin = dp(2) }
+            )
+
+            val labelText = TextView(this).apply {
+                text = label
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTextColor(android.graphics.Color.DKGRAY)
+            }
+            content.addView(
+                labelText,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
             )
         }
 
