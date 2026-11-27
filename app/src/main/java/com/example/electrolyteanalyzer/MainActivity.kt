@@ -222,6 +222,14 @@ class MainActivity : Activity() {
         }
         content.addView(title)
 
+        val probeInstruction = TextView(this).apply {
+            text = "Lift the Sample probe and place the sample under the probe"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(8))
+        }
+        content.addView(probeInstruction)
+
         statusText = TextView(this).apply {
             text = "Connect the analyzer using USB"
             textSize = 16f
