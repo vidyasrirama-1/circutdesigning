@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var usbManager: UsbManager
     private lateinit var statusText: TextView
     private var pendingCommand: String? = null
+    private var selectedSampleType: String? = null
     private var receiverRegistered = false
 
     private val permissionAction = "com.example.electrolyteanalyzer.USB_PERMISSION"
@@ -137,7 +138,7 @@ class MainActivity : Activity() {
                 android.graphics.Color.rgb(33, 100, 180)
             )
             setTextColor(android.graphics.Color.WHITE)
-            setOnClickListener { buildControlsScreen() }
+            setOnClickListener { buildSampleTypeScreen() }
         }
         content.addView(
             analyzeButton,
@@ -146,6 +147,58 @@ class MainActivity : Activity() {
                 dp(56)
             )
         )
+
+        setContentView(content)
+    }
+
+    private fun buildSampleTypeScreen() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val title = TextView(this).apply {
+            text = "Select Sample Type"
+            textSize = 26f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(20))
+        }
+        content.addView(title)
+
+        listOf(
+            "Serum-Plasma",
+            "Urine",
+            "Whole Blood",
+            "Quality Control",
+            "Micro Mode",
+            "Dilution"
+        ).forEach { sampleType ->
+            val sampleButton = Button(this).apply {
+                text = sampleType
+                textSize = 18f
+                contentDescription = "Select $sampleType"
+                backgroundTintList = android.content.res.ColorStateList.valueOf(
+                    android.graphics.Color.rgb(33, 100, 180)
+                )
+                setTextColor(android.graphics.Color.WHITE)
+                setOnClickListener {
+                    selectedSampleType = sampleType
+                    buildControlsScreen()
+                }
+            }
+            content.addView(
+                sampleButton,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(52)
+                ).apply { bottomMargin = dp(8) }
+            )
+        }
 
         setContentView(content)
     }
@@ -162,7 +215,8 @@ class MainActivity : Activity() {
         }
 
         val title = TextView(this).apply {
-            text = "Electrolyte Analyzer"
+            text = selectedSampleType?.let { "Electrolyte Analyzer — $it" }
+                ?: "Electrolyte Analyzer"
             textSize = 24f
             gravity = Gravity.CENTER
         }
