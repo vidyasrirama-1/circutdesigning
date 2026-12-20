@@ -45,13 +45,11 @@ class MainActivity : Activity() {
     private var probeSensorMessageText: TextView? = null
     private var probeInstructionTitle: TextView? = null
     private var probeYesButton: Button? = null
-    private var probeNoButton: Button? = null
     private var probeMonitorThread: Thread? = null
     private var probePlacementVerified = false
     @Volatile private var waitingForProbeSignal = false
     @Volatile private var motorRunning = false
     @Volatile private var stopMotorRequested = false
-    @Volatile private var analysisSimulationActive = false
     @Volatile private var analysisSequenceRunning = false
     private var aspiratingBackButton: Button? = null
     private var restorePatientDetailsOnBack = false
@@ -64,23 +62,18 @@ class MainActivity : Activity() {
     private val permissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != permissionAction) return
-            val device = usbDeviceFrom(intent) ?: run {
-                showStatus("USB device unavailable")
+            val device = usbDeviceFrom(intent)
+            val command = pendingCommand
+            if (device == null || command == null) {
+                showStatus("USB device unavailable. Reconnect the analyzer.")
                 return
             }
             if (usbManager.hasPermission(device)) {
-                when (pendingCommand) {
-                    "2" -> startMotorAndMonitorAsync(device)
-                    "ANALYSIS" -> startMotorAndMonitorAsync(device, targetFluidSignal = "10", analysisRun = true)
-                    "PROBE_SENSOR" -> {
-                        if (probeCheckRequested) startProbeSensorMonitorAsync(device)
-                    }
-                }
-            } else if (pendingCommand == "PROBE_SENSOR") {
-                showProbeStatusResult(null, "USB permission denied")
+                dispatchAuthorizedUsbCommand(device, command)
+            } else if (command == "PROBE_SENSOR") {
+                showProbeStatusResult(null, "USB permission denied. Press Yes to retry.")
             } else {
-                showStatus("USB permission denied")
-                runOnUiThread { aspiratingBackButton?.isEnabled = true }
+                showStatus("USB permission denied. Reconnect the analyzer to retry.")
             }
             pendingCommand = null
         }
@@ -88,11 +81,15 @@ class MainActivity : Activity() {
 
     private val usbDeviceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != UsbManager.ACTION_USB_DEVICE_ATTACHED || !probeCheckRequested) return
-            val device = usbDeviceFrom(intent)
-                ?: usbManager.deviceList.values.firstOrNull()
-                ?: return
-            requestOrStartProbeSensorCheck(device)
+            when (intent.action) {
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                    val device = usbDeviceFrom(intent)
+                        ?: usbManager.deviceList.values.firstOrNull()
+                        ?: return
+                    handleUsbDeviceAttached(device)
+                }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> handleUsbDeviceDetached()
+            }
         }
     }
 
@@ -103,6 +100,50 @@ class MainActivity : Activity() {
         buildAnalyzeSampleScreen()
         registerPermissionReceiver()
         registerUsbDeviceReceiver()
+        usbDeviceFrom(intent)?.let(::handleUsbDeviceAttached)
+            ?: usbManager.deviceList.values.firstOrNull()?.let(::handleUsbDeviceAttached)
+    }
+
+    private fun handleUsbDeviceAttached(device: UsbDevice) {
+        val command = pendingCommand
+            ?: if (probeCheckRequested) "PROBE_SENSOR" else "CONNECT"
+        requestUsbPermission(device, command)
+    }
+
+    private fun handleUsbDeviceDetached() {
+        pendingCommand = null
+        stopProbeSensorMonitor()
+        if (motorRunning || analysisSequenceRunning) stopMotorRequested = true
+        showStatus("USB device disconnected. Reconnect analyzer and retry.")
+    }
+
+    private fun isUsbDeviceConnected(device: UsbDevice): Boolean =
+        usbManager.deviceList.values.any { it.deviceId == device.deviceId }
+
+    private fun requestUsbPermission(device: UsbDevice, command: String) {
+        pendingCommand = command
+        if (usbManager.hasPermission(device)) {
+            dispatchAuthorizedUsbCommand(device, command)
+            pendingCommand = null
+            return
+        }
+        val permissionIntent = PendingIntent.getBroadcast(
+            this,
+            0,
+            Intent(permissionAction).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        usbManager.requestPermission(device, permissionIntent)
+        showStatus("Waiting for USB permission from the analyzer...")
+    }
+
+    private fun dispatchAuthorizedUsbCommand(device: UsbDevice, command: String) {
+        when (command) {
+            "2" -> startMotorAndMonitorAsync(device)
+            "ANALYSIS" -> startMotorAndMonitorAsync(device, targetFluidSignal = "10", analysisRun = true)
+            "PROBE_SENSOR" -> if (probeCheckRequested) startProbeSensorMonitorAsync(device)
+            else -> showStatus("Analyzer connected. Ready.")
+        }
     }
 
     private fun loadPatientDetails() {
@@ -560,13 +601,7 @@ class MainActivity : Activity() {
                     buildAspiratingScreen()
                     sendSelection()
                 } else {
-                    val device = usbManager.deviceList.values.firstOrNull()
-                    if (device == null) {
-                        // Hardware-free test: simulate the probe's true/open signal.
-                        showProbeStatusResult(1, simulated = true)
-                    } else {
-                        checkProbeSensorStatus()
-                    }
+                    checkProbeSensorStatus()
                 }
             }
         }
@@ -576,23 +611,6 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(56)
             )
-        )
-
-        probeNoButton = Button(this).apply {
-            text = "No"
-            textSize = 18f
-            contentDescription = "Simulate a false probe sensor signal for testing"
-            setOnClickListener {
-                stopProbeSensorMonitor()
-                showProbeStatusResult(0, simulated = true)
-            }
-        }
-        content.addView(
-            probeNoButton,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(52)
-            ).apply { topMargin = dp(8) }
         )
 
         val backButton = Button(this).apply {
@@ -712,11 +730,7 @@ class MainActivity : Activity() {
         }.also { it.start() }
     }
 
-    private fun showProbeStatusResult(
-        status: Int?,
-        errorMessage: String? = null,
-        simulated: Boolean = false
-    ) {
+    private fun showProbeStatusResult(status: Int?, errorMessage: String? = null) {
         probeCheckRequested = false
         probePlacementVerified = status == 1
         probeInstructionTitle?.visibility =
@@ -726,11 +740,9 @@ class MainActivity : Activity() {
             0 -> "Probe sensor status: 0. The probe remains closed."
             else -> errorMessage ?: "No probe sensor status received. Press Yes to check again."
         }
-        statusText.text = when {
-            simulated && status == 1 -> "Test mode: simulated probe signal true."
-            simulated && status == 0 -> "Test mode: simulated probe signal false."
-            status == 1 -> "Probe sensor status: 1 (open)"
-            status == 0 -> "Lift the probe and press Yes to check again."
+        statusText.text = when (status) {
+            1 -> "Probe sensor status: 1 (open)"
+            0 -> "Lift the probe and press Yes to check again."
             else -> errorMessage ?: "Press Yes to check again."
         }
         probeYesButton?.text = if (status == 1) "Yes" else "Check Again"
@@ -788,32 +800,13 @@ class MainActivity : Activity() {
         }
         content.addView(statusText)
 
-        if (usbManager.deviceList.isEmpty()) {
-            val simulatorButton = Button(this).apply {
-                text = "Simulate Sample Detected"
-                contentDescription = "Simulate the sample reaching the fluid sensor"
-                setOnClickListener { handleFluidSensorSignal() }
-            }
-            content.addView(
-                simulatorButton,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    dp(52)
-                ).apply { topMargin = dp(24) }
-            )
-        }
-
         aspiratingBackButton = Button(this).apply {
             text = "Back"
             textSize = 18f
             isEnabled = false
             contentDescription = "Stop aspiration and return to probe status"
             setOnClickListener {
-                if (motorRunning && usbManager.deviceList.isEmpty()) {
-                    motorRunning = false
-                    showStatus("Test mode: simulated motor stopped.")
-                    buildProbeInstructionScreen()
-                } else if (motorRunning) {
+                if (motorRunning) {
                     isEnabled = false
                     stopMotorRequested = true
                     showStatus("Stopping motor before returning...")
@@ -839,27 +832,12 @@ class MainActivity : Activity() {
         val command = "2"
         val device = usbManager.deviceList.values.firstOrNull()
         if (device == null) {
-            // Hardware-free test mode: model the motor as running until the simulated sensor says 11.
-            motorRunning = true
-            stopMotorRequested = false
-            showStatus("Test mode: simulated motor running; waiting for fluid sensor signal...")
+            pendingCommand = command
+            showStatus("USB device not connected. Waiting for analyzer...")
             aspiratingBackButton?.isEnabled = true
             return
         }
-
-        if (usbManager.hasPermission(device)) {
-            startMotorAndMonitorAsync(device)
-        } else {
-            pendingCommand = command
-            val permissionIntent = PendingIntent.getBroadcast(
-                this,
-                0,
-                Intent(permissionAction).setPackage(packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            usbManager.requestPermission(device, permissionIntent)
-            showStatus("Allow USB access to send $command")
-        }
+        requestUsbPermission(device, command)
     }
 
     private fun startMotorAndMonitorAsync(
@@ -932,6 +910,12 @@ class MainActivity : Activity() {
             val sensorBuffer = ByteArray(64)
             var fluidDetected = false
             while (!Thread.currentThread().isInterrupted) {
+                if (!isUsbDeviceConnected(device)) {
+                    motorRunning = false
+                    showStatus("USB device disconnected. Reconnect analyzer and retry.")
+                    runOnUiThread { aspiratingBackButton?.isEnabled = true }
+                    return
+                }
                 if (stopMotorRequested || fluidDetected) {
                     showStatus(
                         if (stopMotorRequested) "Stopping motor before returning..."
@@ -1106,13 +1090,6 @@ class MainActivity : Activity() {
             .filterNot(Char::isWhitespace)
             .takeIf { it == "10" || it == "11" || it == "00" }
 
-    private fun handleFluidSensorSignal() {
-        // Test mode simulates sensor detection; no USB command is sent.
-        motorRunning = false
-        showStatus("Test mode: sample detected; motor stopped.")
-        buildRemoveSampleScreen()
-    }
-
     private fun buildRemoveSampleScreen() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1148,7 +1125,6 @@ class MainActivity : Activity() {
             text = "Back"
             contentDescription = "Return to the probe instruction screen"
             setOnClickListener {
-                analysisSimulationActive = false
                 motorRunning = false
                 buildProbeInstructionScreen()
             }
@@ -1168,70 +1144,11 @@ class MainActivity : Activity() {
         buildAnalysisProgressScreen()
         val device = usbManager.deviceList.values.firstOrNull()
         if (device == null) {
-            motorRunning = true
-            analysisSimulationActive = true
-            statusText.text = "Sample analyzing is progressing please wait"
-            simulateCalASequence()
+            pendingCommand = "ANALYSIS"
+            showStatus("USB device not connected. Waiting for analyzer...")
             return
         }
-
-        analysisSimulationActive = false
-        if (usbManager.hasPermission(device)) {
-            startMotorAndMonitorAsync(
-                device,
-                targetFluidSignal = "10",
-                analysisRun = true
-            )
-        } else {
-            pendingCommand = "ANALYSIS"
-            val permissionIntent = PendingIntent.getBroadcast(
-                this,
-                0,
-                Intent(permissionAction).setPackage(packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            usbManager.requestPermission(device, permissionIntent)
-            showStatus("Allow USB access to continue sample analysis")
-        }
-    }
-
-    private fun simulateCalASequence() {
-        Thread {
-            fun pause(durationMs: Long): Boolean {
-                return try {
-                    Thread.sleep(durationMs)
-                    analysisSimulationActive
-                } catch (_: InterruptedException) {
-                    false
-                }
-            }
-
-            // Simulate the initial fluid 10, stop 0, then the Cal A command/sensor sequence.
-            if (!pause(500)) return@Thread
-            motorRunning = false
-            if (!pause(400)) return@Thread
-            motorRunning = true // Simulated C, then 50 ms valve stabilization.
-            if (!pause(50)) return@Thread
-            if (!analysisSimulationActive) return@Thread
-            // Simulated command 1, then sensor statuses 11, 10, and 11.
-            if (!pause(500) || !pause(500) || !pause(500)) return@Thread
-            // Simulate commands 0, A, and 2.
-            motorRunning = true
-            runOnUiThread {
-                if (analysisSimulationActive && !isFinishing && !isDestroyed) {
-                    statusText.text = "Wait for Cal A reading"
-                }
-            }
-            // Simulate fluid 10, stop 0, 400 ms read, command 1 for 200 ms, then 0.
-            if (!pause(500)) return@Thread
-            motorRunning = false
-            if (!pause(400) || !analysisSimulationActive) return@Thread
-            motorRunning = true
-            if (!pause(200) || !analysisSimulationActive) return@Thread
-            motorRunning = false
-            analysisSimulationActive = false
-            analysisSequenceRunning = false
-        }.start()
+        requestUsbPermission(device, "ANALYSIS")
     }
 
     private fun buildAnalysisProgressScreen() {
@@ -1251,11 +1168,10 @@ class MainActivity : Activity() {
             text = "Back"
             contentDescription = "Return to the sample tube and probe instructions"
             setOnClickListener {
-                if (usbManager.deviceList.isEmpty()) {
-                    analysisSimulationActive = false
+                if (pendingCommand == "ANALYSIS" && usbManager.deviceList.isEmpty()) {
+                    pendingCommand = null
                     analysisSequenceRunning = false
-                    motorRunning = false
-                    buildRemoveSampleScreen()
+                    showStatus("USB device not connected. Reconnect analyzer to continue.")
                 } else if (pendingCommand == "ANALYSIS") {
                     pendingCommand = null
                     analysisSequenceRunning = false
@@ -1330,6 +1246,7 @@ class MainActivity : Activity() {
     @Suppress("UnspecifiedRegisterReceiverFlag")
     private fun registerUsbDeviceReceiver() {
         val filter = IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+        filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(usbDeviceReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
